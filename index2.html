@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>DocScan AI — Document Analyzer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --ink: #0d0d0d;
+      --paper: #f5f0e8;
+      --accent: #e84a2e;
+      --accent2: #2e7de8;
+      --muted: #8a8070;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'DM Mono', monospace;
+      background-color: var(--paper);
+      color: var(--ink);
+      min-height: 100vh;
+      background-image:
+        radial-gradient(circle at 15% 20%, rgba(232,74,46,0.07) 0%, transparent 50%),
+        radial-gradient(circle at 85% 80%, rgba(46,125,232,0.07) 0%, transparent 50%);
+    }
+    h1, h2, h3, .font-display { font-family: 'Syne', sans-serif; }
+
+    /* Drop zone */
+    #dropZone {
+      border: 2px dashed var(--muted);
+      transition: border-color 0.2s, background 0.2s, transform 0.2s;
+    }
+    #dropZone.drag-over {
+      border-color: var(--accent);
+      background: rgba(232,74,46,0.05);
+      transform: scale(1.01);
+    }
+    #dropZone:hover { border-color: var(--ink); }
+
+    /* Spinner */
+    .spinner {
+      width: 28px; height: 28px;
+      border: 3px solid rgba(13,13,13,0.15);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Fade-in for result cards */
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .fade-up { animation: fadeUp 0.4s ease forwards; }
+    .fade-up-1 { animation-delay: 0.05s; opacity: 0; }
+    .fade-up-2 { animation-delay: 0.15s; opacity: 0; }
+    .fade-up-3 { animation-delay: 0.25s; opacity: 0; }
+    .fade-up-4 { animation-delay: 0.35s; opacity: 0; }
+
+    /* Tag chips */
+    .chip {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 2px;
+      font-size: 0.72rem;
+      font-family: 'DM Mono', monospace;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      margin: 3px 3px 3px 0;
+    }
+
+    /* Button */
+    #submitBtn {
+      background: var(--ink);
+      color: var(--paper);
+      transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
+    }
+    #submitBtn:hover:not(:disabled) {
+      background: var(--accent);
+      transform: translateY(-1px);
+      box-shadow: 0 6px 20px rgba(232,74,46,0.3);
+    }
+    #submitBtn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Sentiment badge */
+    .badge-positive { background:#d4f0d4; color:#1a6b1a; }
+    .badge-neutral  { background:#e8e4d4; color:#5a5040; }
+    .badge-negative { background:#fadadc; color:#8b1a1a; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 3px; }
+
+    /* Progress bar */
+    #progressBar {
+      height: 3px;
+      background: var(--accent);
+      width: 0%;
+      transition: width 0.4s ease;
+      position: fixed; top: 0; left: 0; z-index: 999;
+    }
+  </style>
+</head>
+<body class="min-h-screen py-10 px-4">
+
+  <div id="progressBar"></div>
+
+  <!-- Header -->
+  <header class="max-w-3xl mx-auto mb-10 fade-up" style="animation-delay:0s;opacity:0;animation:fadeUp 0.5s ease 0s forwards">
+    <div class="flex items-center gap-3 mb-1">
+      <div class="w-8 h-8 rounded-sm flex items-center justify-center" style="background:var(--accent)">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 2h7l3 3v9H3V2z" stroke="white" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 2v3h3" stroke="white" stroke-width="1.5" stroke-linejoin="round"/><path d="M5 8h6M5 11h4" stroke="white" stroke-width="1.2" stroke-linecap="round"/></svg>
+      </div>
+      <span class="font-display font-800 text-xl tracking-tight" style="font-family:'Syne',sans-serif;font-weight:800">DocScan AI</span>
+    </div>
+    <p style="color:var(--muted);font-size:0.8rem">Upload a PDF, DOCX or image — get instant AI-powered analysis.</p>
+  </header>
+
+  <!-- Main Card -->
+  <main class="max-w-3xl mx-auto">
+
+    <!-- Upload Section -->
+    <div class="rounded-lg p-6 mb-5" style="background:white;box-shadow:0 2px 16px rgba(0,0,0,0.07)"
+         style="animation:fadeUp 0.5s ease 0.1s forwards;opacity:0">
+
+      <!-- Drop Zone -->
+      <div id="dropZone"
+           class="rounded-md p-8 text-center cursor-pointer mb-5"
+           onclick="document.getElementById('fileInput').click()"
+           ondragover="onDragOver(event)"
+           ondragleave="onDragLeave(event)"
+           ondrop="onDrop(event)">
+        <input type="file" id="fileInput" class="hidden" accept=".pdf,.docx,image/*" onchange="onFileSelected(event)"/>
+        <div id="dropIcon" class="mb-3 flex justify-center">
+          <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+            <rect width="40" height="40" rx="8" fill="#f5f0e8"/>
+            <path d="M13 27h14M20 13v10M20 13l-4 4M20 13l4 4" stroke="#0d0d0d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <p id="dropText" class="font-display font-semibold text-sm" style="font-family:'Syne',sans-serif">Drop file here or click to browse</p>
+        <p style="color:var(--muted);font-size:0.72rem;margin-top:4px">PDF · DOCX · JPG · PNG</p>
+      </div>
+
+      <!-- File Preview -->
+      <div id="filePreview" class="hidden mb-5 flex items-center gap-3 p-3 rounded-md" style="background:var(--paper)">
+        <div id="fileIcon" class="w-9 h-9 rounded flex items-center justify-center text-xs font-bold text-white shrink-0" style="background:var(--ink);font-family:'Syne',sans-serif"></div>
+        <div class="flex-1 min-w-0">
+          <p id="fileName" class="text-sm font-medium truncate"></p>
+          <p id="fileSize" style="color:var(--muted);font-size:0.72rem"></p>
+        </div>
+        <button onclick="clearFile()" class="text-xs px-2 py-1 rounded" style="background:#fadadc;color:#8b1a1a">✕ Remove</button>
+      </div>
+
+      <!-- Submit Button -->
+      <button id="submitBtn" onclick="uploadFile()"
+              class="w-full py-3 rounded-md font-display font-semibold text-sm tracking-wide disabled:opacity-40"
+              style="font-family:'Syne',sans-serif" disabled>
+        Analyze Document
+      </button>
+    </div>
+
+    <!-- Loading State -->
+    <div id="loadingState" class="hidden rounded-lg p-6 mb-5 text-center" style="background:white;box-shadow:0 2px 16px rgba(0,0,0,0.07)">
+      <div class="flex items-center justify-center gap-3">
+        <div class="spinner"></div>
+        <span id="loadingText" class="text-sm" style="color:var(--muted)">Extracting text from document…</span>
+      </div>
+      <div class="mt-3 h-1 rounded-full overflow-hidden" style="background:#f0ebe0">
+        <div id="loadingBar" class="h-full rounded-full" style="background:var(--accent);width:0%;transition:width 0.6s ease"></div>
+      </div>
+    </div>
+
+    <!-- Error Banner -->
+    <div id="errorBanner" class="hidden rounded-md p-4 mb-5 flex items-start gap-3" style="background:#fadadc;border-left:3px solid var(--accent)">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" class="shrink-0 mt-0.5"><circle cx="9" cy="9" r="8" stroke="#8b1a1a" stroke-width="1.5"/><path d="M9 5v5M9 12.5v.5" stroke="#8b1a1a" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <div>
+        <p class="text-sm font-semibold" style="color:#8b1a1a;font-family:'Syne',sans-serif">Analysis Failed</p>
+        <p id="errorMsg" class="text-xs mt-1" style="color:#8b1a1a"></p>
+      </div>
+    </div>
+
+    <!-- Results -->
+    <div id="results" class="hidden space-y-4">
+
+      <!-- Summary -->
+      <div class="rounded-lg p-5 fade-up fade-up-1" style="background:white;box-shadow:0 2px 16px rgba(0,0,0,0.07)">
+        <div class="flex items-center gap-2 mb-3">
+          <div class="w-5 h-5 rounded-sm flex items-center justify-center" style="background:var(--ink)">
+            <svg width="11" height="11" viewBox="0 0 11 11" fill="none"><path d="M2 3h7M2 5.5h7M2 8h4" stroke="white" stroke-width="1.2" stroke-linecap="round"/></svg>
+          </div>
+          <h2 class="text-xs font-bold uppercase tracking-widest" style="font-family:'Syne',sans-serif;color:var(--muted)">Summary</h2>
+        </div>
+        <p id="summaryText" class="text-sm leading-relaxed" style="color:var(--ink)"></p>
+      </div>
+
+      <!-- Sentiment + Filename row -->
+      <div class="grid grid-cols-2 gap-4 fade-up fade-up-2">
+        <div class="rounded-lg p-5" style="background:white;box-shadow:0 2px 16px rgba(0,0,0,0.07)">
+          <p class="text-xs font-bold uppercase tracking-widest mb-2" style="font-family:'Syne',sans-serif;color:var(--muted)">Sentiment</p>
+          <div id="sentimentBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-sm font-semibold" style="font-family:'Syne',sans-serif">
+            <span id="sentimentDot" class="w-2 h-2 rounded-full"></span>
+            <span id="sentimentText"></span>
+          </div>
+        </div>
+        <div class="rounded-lg p-5" style="background:white;box-shadow:0 2px 16px rgba(0,0,0,0.07)">
+          <p class="text-xs font-bold uppercase tracking-widest mb-2" style="font-family:'Syne',sans-serif;color:var(--muted)">File</p>
+          <p id="resultFileName" class="text-sm font-medium truncate" style="font-family:'Syne',sans-serif"></p>
+        </div>
+      </div>
+
+      <!-- Entities -->
+      <div class="rounded-lg p-5 fade-up fade-up-3" style="background:white;box-shadow:0 2px 16px rgba(0,0,0,0.07)">
+        <div class="flex items-center gap-2 mb-4">
+          <div class="w-5 h-5 rounded-sm flex items-center justify-center" style="background:var(--accent2)">
+            <svg width="11" height="11" viewBox="0 0 11 11" fill="none"><circle cx="5.5" cy="3.5" r="2" stroke="white" stroke-width="1.2"/><path d="M1.5 9.5c0-2.2 1.8-4 4-4s4 1.8 4 4" stroke="white" stroke-width="1.2" stroke-linecap="round"/></svg>
+          </div>
+          <h2 class="text-xs font-bold uppercase tracking-widest" style="font-family:'Syne',sans-serif;color:var(--muted)">Entities Detected</h2>
+        </div>
+        <div class="grid grid-cols-2 gap-4" id="entitiesGrid"></div>
+      </div>
+
+      <!-- Raw JSON toggle -->
+      <div class="rounded-lg fade-up fade-up-4" style="background:white;box-shadow:0 2px 16px rgba(0,0,0,0.07)">
+        <button onclick="toggleRaw()" class="w-full flex items-center justify-between p-4 text-xs" style="color:var(--muted)">
+          <span class="font-bold uppercase tracking-widest" style="font-family:'Syne',sans-serif">Raw JSON Response</span>
+          <span id="rawToggleIcon" style="font-size:1rem">▾</span>
+        </button>
+        <div id="rawPanel" class="hidden px-4 pb-4">
+          <pre id="rawOutput" class="text-xs overflow-x-auto p-3 rounded-md" style="background:var(--paper);line-height:1.7;color:var(--ink)"></pre>
+        </div>
+      </div>
+
+      <!-- New Analysis -->
+      <button onclick="resetAll()" class="w-full py-2.5 rounded-md text-sm" style="background:transparent;border:1.5px solid var(--muted);color:var(--muted);font-family:'Syne',sans-serif;font-weight:600;transition:all 0.2s"
+              onmouseover="this.style.borderColor='var(--ink)';this.style.color='var(--ink)'"
+              onmouseout="this.style.borderColor='var(--muted)';this.style.color='var(--muted)'">
+        ↩ Analyze Another Document
+      </button>
+
+    </div>
+  </main>
+
+<script>
+  let selectedFile = null;
+
+  // --- Drag & Drop ---
+  function onDragOver(e) {
+    e.preventDefault();
+    document.getElementById('dropZone').classList.add('drag-over');
+  }
+  function onDragLeave() {
+    document.getElementById('dropZone').classList.remove('drag-over');
+  }
+  function onDrop(e) {
+    e.preventDefault();
+    document.getElementById('dropZone').classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) setFile(file);
+  }
+  function onFileSelected(e) {
+    const file = e.target.files[0];
+    if (file) setFile(file);
+  }
+
+  function setFile(file) {
+    selectedFile = file;
+    const ext = file.name.split('.').pop().toUpperCase();
+    const colorMap = { PDF: '#e84a2e', DOCX: '#2e7de8', JPG: '#2ea87d', JPEG: '#2ea87d', PNG: '#7d2ea8' };
+
+    document.getElementById('filePreview').classList.remove('hidden');
+    document.getElementById('fileIcon').textContent = ext;
+    document.getElementById('fileIcon').style.background = colorMap[ext] || '#555';
+    document.getElementById('fileName').textContent = file.name;
+    document.getElementById('fileSize').textContent = formatSize(file.size);
+    document.getElementById('dropText').textContent = 'File selected — ready to analyze';
+    document.getElementById('submitBtn').disabled = false;
+    hideError();
+  }
+
+  function clearFile() {
+    selectedFile = null;
+    document.getElementById('fileInput').value = '';
+    document.getElementById('filePreview').classList.add('hidden');
+    document.getElementById('dropText').textContent = 'Drop file here or click to browse';
+    document.getElementById('submitBtn').disabled = true;
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(2) + ' MB';
+  }
+
+  // --- Upload & Analyze ---
+  async function uploadFile() {
+    if (!selectedFile) return;
+
+    showLoading();
+    hideError();
+    document.getElementById('results').classList.add('hidden');
+
+    const reader = new FileReader();
+    reader.onload = async function () {
+      const base64 = reader.result.split(',')[1];
+      let fileType = 'image';
+      if (selectedFile.name.endsWith('.pdf')) fileType = 'pdf';
+      if (selectedFile.name.endsWith('.docx')) fileType = 'docx';
+
+      animateLoadingBar(30);
+      updateLoadingText('Sending to OCR engine…');
+
+      try {
+        const response = await fetch('http://localhost:5000/api/document-analyze', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-api-key': 'sk_track2_987654321'
+          },
+          body: JSON.stringify({
+            fileName: selectedFile.name,
+            fileType,
+            fileBase64: base64
+          })
+        });
+
+        animateLoadingBar(70);
+        updateLoadingText('Running AI analysis…');
+
+        const data = await response.json();
+
+        animateLoadingBar(100);
+        await sleep(400);
+
+        hideLoading();
+
+        if (data.status === 'error') {
+          showError(data.message || 'Unknown error occurred');
+        } else {
+          renderResults(data);
+        }
+      } catch (err) {
+        hideLoading();
+        showError('Could not connect to server. Is it running on localhost:5000?');
+      }
+    };
+    reader.readAsDataURL(selectedFile);
+  }
+
+  // --- Render Results ---
+  function renderResults(data) {
+    document.getElementById('summaryText').textContent = data.summary || '—';
+    document.getElementById('resultFileName').textContent = data.fileName || '—';
+
+    // Sentiment
+    const s = (data.sentiment || 'Neutral').toLowerCase();
+    const sMap = {
+      positive: { cls: 'badge-positive', dot: '#1a6b1a', label: 'Positive ↑' },
+      neutral:  { cls: 'badge-neutral',  dot: '#8a8070', label: 'Neutral →' },
+      negative: { cls: 'badge-negative', dot: '#8b1a1a', label: 'Negative ↓' },
+    };
+    const sm = sMap[s] || sMap.neutral;
+    const badge = document.getElementById('sentimentBadge');
+    badge.className = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm text-sm font-semibold ${sm.cls}`;
+    document.getElementById('sentimentDot').style.background = sm.dot;
+    document.getElementById('sentimentText').textContent = sm.label;
+
+    // Entities
+    const entities = data.entities || {};
+    const entityConfig = [
+      { key: 'names',         label: 'People',        color: '#2e7de8', bg: '#e8f1fd' },
+      { key: 'organizations', label: 'Organizations',  color: '#2ea87d', bg: '#e8f8f3' },
+      { key: 'dates',         label: 'Dates',          color: '#e88c2e', bg: '#fdf3e8' },
+      { key: 'amounts',       label: 'Amounts',        color: '#7d2ea8', bg: '#f3e8fd' },
+    ];
+
+    const grid = document.getElementById('entitiesGrid');
+    grid.innerHTML = '';
+    entityConfig.forEach(cfg => {
+      const items = entities[cfg.key] || [];
+      const div = document.createElement('div');
+      div.innerHTML = `
+        <p class="text-xs font-bold mb-2 uppercase tracking-wider" style="font-family:'Syne',sans-serif;color:${cfg.color}">${cfg.label}</p>
+        <div>${items.length
+          ? items.map(i => `<span class="chip" style="background:${cfg.bg};color:${cfg.color}">${i}</span>`).join('')
+          : `<span class="text-xs" style="color:var(--muted)">None found</span>`}
+        </div>`;
+      grid.appendChild(div);
+    });
+
+    // Raw JSON
+    document.getElementById('rawOutput').textContent = JSON.stringify(data, null, 2);
+
+    document.getElementById('results').classList.remove('hidden');
+    document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // --- Loading State ---
+  let loadingInterval = null;
+
+  function showLoading() {
+    document.getElementById('loadingState').classList.remove('hidden');
+    document.getElementById('submitBtn').disabled = true;
+    document.getElementById('progressBar').style.width = '10%';
+    animateLoadingBar(20);
+  }
+  function hideLoading() {
+    document.getElementById('loadingState').classList.add('hidden');
+    document.getElementById('progressBar').style.width = '100%';
+    setTimeout(() => { document.getElementById('progressBar').style.width = '0%'; }, 600);
+    document.getElementById('submitBtn').disabled = false;
+  }
+  function animateLoadingBar(pct) {
+    document.getElementById('loadingBar').style.width = pct + '%';
+    document.getElementById('progressBar').style.width = (pct * 0.9) + '%';
+  }
+  function updateLoadingText(msg) {
+    document.getElementById('loadingText').textContent = msg;
+  }
+
+  // --- Error ---
+  function showError(msg) {
+    document.getElementById('errorBanner').classList.remove('hidden');
+    document.getElementById('errorMsg').textContent = msg;
+  }
+  function hideError() {
+    document.getElementById('errorBanner').classList.add('hidden');
+  }
+
+  // --- Raw JSON Toggle ---
+  function toggleRaw() {
+    const panel = document.getElementById('rawPanel');
+    const icon = document.getElementById('rawToggleIcon');
+    panel.classList.toggle('hidden');
+    icon.textContent = panel.classList.contains('hidden') ? '▾' : '▴';
+  }
+
+  // --- Reset ---
+  function resetAll() {
+    clearFile();
+    hideError();
+    document.getElementById('results').classList.add('hidden');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+</script>
+</body>
+</html>
